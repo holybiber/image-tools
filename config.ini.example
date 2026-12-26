@@ -12,6 +12,22 @@ folder2 = /home/user/Pictures/Import
 [output]
 base_folder = /home/user/OrganizedMedia
 
+[cleanup]
+# Not inside a synced folder. Must be on the same file system as the folders.
+target = ~/bildertodo/cleanup
+min_age_months = 6
+
+# Every folder used by gather_images.py (all sections above) must be in exactly
+# one of these two lists, otherwise cleanup.py refuses to run.
+[cleanup_folders]
+folder1 = /home/user/DCIM/Camera
+
+[cleanup_keep]
+folder1 = /home/user/WhatsApp/Media/WhatsApp Images
+folder2 = /home/user/Backup/WhatsApp/Images
+folder3 = /home/user/WhatsApp/Media/WhatsApp Video
+folder4 = /home/user/Pictures/Import
+
 [bilder_klein]
 source = ~/bilder
 target = ~/daten/bilder_klein

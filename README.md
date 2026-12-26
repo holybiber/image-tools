@@ -60,3 +60,20 @@ python3 gather_images.py --from-date 2025-05-01
 - `--verbose` additionally lists every copied file and every duplicate, also with `--dry-run`.
 - The report ends with the number of copied files and the newest file per source folder. `CHECK` means the folder has no file newer than the date range, so the phone may not have finished syncing. Files arriving later would be missed by the next run. Setting `--to-date` about a week back makes this check more meaningful. `ok` is no proof that every single file has arrived.
 - The date is taken from the filename only (`20250501_...`, also with `IMG_`, `IMG-`, `VID_`, `VID-` or `null-` in front). Files without one are never copied and are listed at the end of every run.
+
+## cleanup.py
+
+Free space on the smartphones after sorting: move everything up to a given day from the synced folders to a new folder below `target`, e.g. `~/bildertodo/cleanup/2026-12-26/`. As the source folders are synced, the files disappear from the phones as well.
+
+Only use a date up to which all images have been gathered and sorted. The script does not check whether an image is in the collection.
+
+```
+python3 cleanup.py --to-date 2026-06-26 --dry-run
+python3 cleanup.py --to-date 2026-06-26
+```
+
+- Shows a summary and asks before moving. `--dry-run` lists the files and stops there.
+- `--to-date` is included and must be at least `min_age_months` ago.
+- The date is taken from the filename only, as in gather_images.py. Files without one stay where they are and are listed.
+- Every folder used by gather_images.py must be either in `[cleanup_folders]` or in `[cleanup_keep]`. The script stops if one is missing, unknown or in both lists.
+- To undo, move the files back. To free the space on the computer, delete the folder of the run when nothing is missing.
