@@ -2,6 +2,23 @@
 
 Developed using AI (gather_images.py with Claude.ai)
 
+## bilder_klein.py
+
+Maintain a reduced-resolution mirror of selected photo folders for smartphone sync. Creates missing images with ImageMagick (`convert -quality 85 -resize "1200x1200>"`), updates them when the source file is newer, and deletes orphans in the target when the source file is gone (`--no-delete` to keep them).
+
+Images in the target are overwritten and deleted, so never use a folder with originals (e.g. a backup) as the target. Source and target must not overlap.
+
+Requires a `[bilder_klein]` section in `config.ini` (see `config.ini.example`).
+
+Usage:
+
+```
+cp config.ini.example config.ini   # if needed; then edit [bilder_klein]
+python3 bilder_klein.py
+python3 bilder_klein.py --dry-run
+python3 bilder_klein.py --target ~/daten/bilder_klein --no-delete
+```
+
 ## distill_images.py
 
 Select every nth image from input folders and copy them to an output folder. Intended to get a manageable selection suitable to watch as a family in a reasonable time. Example:

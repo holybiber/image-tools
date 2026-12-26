@@ -11,3 +11,10 @@ folder2 = /home/user/Pictures/Import
 
 [output]
 base_folder = /home/user/OrganizedMedia
+
+[bilder_klein]
+source = ~/bilder
+target = ~/daten/bilder_klein
+include1 = samuel
+include2 = wir
+wir_year_from = 2020
