@@ -2,21 +2,45 @@
 
 Developed using AI (gather_images.py with Claude.ai)
 
-## bilder_klein.py
+## mirror_images.py
 
 Maintain a reduced-resolution mirror of selected photo folders for smartphone sync. Creates missing images with ImageMagick (`convert -quality 85 -resize "1200x1200>"`), updates them when the source file is newer, and deletes orphans in the target when the source file is gone (`--no-delete` to keep them).
 
 Images in the target are overwritten and deleted, so never use a folder with originals (e.g. a backup) as the target. Source and target must not overlap.
 
-Requires a `[bilder_klein]` section in `config.ini` (see `config.ini.example`).
+Requires a `[mirror_images]` section in `config.ini` (see `config.ini.example`).
 
 Usage:
 
 ```
-cp config.ini.example config.ini   # if needed; then edit [bilder_klein]
-python3 bilder_klein.py
-python3 bilder_klein.py --dry-run
-python3 bilder_klein.py --target ~/daten/bilder_klein --no-delete
+cp config.ini.example config.ini   # if needed; then edit [mirror_images]
+python3 mirror_images.py
+python3 mirror_images.py --dry-run
+python3 mirror_images.py --target ~/daten/bilder_klein --no-delete
+```
+
+## shrink_videos.py
+
+Report how big each video's bitrate is, and re-encode the ones that are still heavy. Phone footage here is usually 15–20 Mbit/s at 1080p. `ffmpeg -i in.mp4 -c:a copy out.mp4` is x264 CRF 23 and only about halves that; CRF 28 (the default) is about half again. A 15-second 1080p phone clip went from 38 MB to 19 MB at CRF 23 and to 9 MB at CRF 28.
+
+The bitrate used for the decision is file size divided by duration, so it reflects the real file and not a nominal encoder setting. The limit is `max_mbps` at 1920×1080 and scales with pixel count. The `encoder` column shows whether ffmpeg has touched the file (`libx264`) or it is still a camera original (`-` or `hevc`).
+
+Videos below 1080p (shorter side, so portrait videos count the same) are skipped: they are mostly old recordings or already compressed WhatsApp videos, with little to gain. Change this with `min_height`, 0 includes all resolutions. `--all` lists them as `lowres`.
+
+`max_height` scales larger videos down, also measured by the shorter side: with 1080, 3840×2160 becomes 1920×1080 and 2160×3840 becomes 1080×1920. The default 0 keeps the resolution.
+
+Without `--encode` nothing is written. With `--encode`, ffmpeg re-encodes in place (audio copied), writes a `shrink_videos` comment, and replaces the original only when the new file is at least 5% smaller, its duration differs by at most 0.5 seconds and ffmpeg reports no errors in either file. Recording date, location and other metadata are kept. A second run skips files already encoded with the same CRF, codec and max height.
+
+With `--backup DIR` (or `backup` in `config.ini`) the replaced originals are kept in that folder, with their full path. Without it they are overwritten. Disk space is only freed once you delete the backups. If a source folder is synced, the smaller files are synced as well.
+
+Requires ffmpeg and ffprobe, and a `[shrink_videos]` section in `config.ini` (see `config.ini.example`) unless `--source` is given.
+
+```
+python3 shrink_videos.py
+python3 shrink_videos.py --source ~/bildertodo/neu --all
+python3 shrink_videos.py --encode --limit 3
+python3 shrink_videos.py --encode --backup ~/videos_originale
+python3 shrink_videos.py --encode --crf 30
 ```
 
 ## distill_images.py
@@ -60,6 +84,7 @@ python3 gather_images.py --from-date 2025-05-01
 - `--verbose` additionally lists every copied file and every duplicate, also with `--dry-run`.
 - The report ends with the number of copied files and the newest file per source folder. `CHECK` means the folder has no file newer than the date range, so the phone may not have finished syncing. Files arriving later would be missed by the next run. Setting `--to-date` about a week back makes this check more meaningful. `ok` is no proof that every single file has arrived.
 - The date is taken from the filename only (`20250501_...`, also with `IMG_`, `IMG-`, `VID_`, `VID-` or `null-` in front). Files without one are never copied and are listed at the end of every run.
+- If videos were copied, the run ends with the `shrink_videos.py` command that re-encodes the copies. The originals in the source folders are not changed.
 
 ## cleanup.py
 

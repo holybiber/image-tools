@@ -5,8 +5,8 @@ for smartphone sync.
 
 Usage:
 
-    # Ensure [bilder_klein] is set in config.ini
-    python3 bilder_klein.py [--target DIR] [--no-delete] [--dry-run]
+    # Ensure [mirror_images] is set in config.ini
+    python3 mirror_images.py [--target DIR] [--no-delete] [--dry-run]
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ def is_year_folder(name: str, year_from: int) -> bool:
     return len(name) == 4 and name.isdigit() and int(name) >= year_from
 
 
-class BilderKlein:
+class MirrorImages:
     """Sync reduced-resolution images into a smartphone-friendly mirror."""
 
     def __init__(
@@ -126,7 +126,7 @@ class BilderKlein:
             print(f"Would {'update' if update else 'create'}: {dest}")
             return True
         dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dest.with_name(f".bilder_klein_tmp{dest.suffix}")
+        tmp = dest.with_name(f".mirror_images_tmp{dest.suffix}")
         try:
             subprocess.run(
                 [
@@ -233,31 +233,31 @@ class BilderKlein:
 
 
 def load_config(config_path: str) -> Tuple[Path, Path, List[str], int]:
-    """Load required [bilder_klein] settings from config file."""
+    """Load required [mirror_images] settings from config file."""
     if not os.path.exists(config_path):
         raise SystemExit(
             f"Error: Configuration file '{config_path}' not found!\n"
             "Copy config.ini.example to config.ini and fill in "
-            "the [bilder_klein] section."
+            "the [mirror_images] section."
         )
 
     config = configparser.ConfigParser()
     config.read(config_path)
-    if not config.has_section('bilder_klein'):
+    if not config.has_section('mirror_images'):
         raise SystemExit(
-            f"Error: Missing [bilder_klein] section in '{config_path}'.\n"
+            f"Error: Missing [mirror_images] section in '{config_path}'.\n"
             "Add source, target, include1/include2, and wir_year_from.\n"
             "See config.ini.example."
         )
 
-    section = config['bilder_klein']
+    section = config['mirror_images']
     missing = [
         key for key in ('source', 'target', 'wir_year_from')
         if key not in section or not section[key].strip()
     ]
     if missing:
         raise SystemExit(
-            f"Error: [bilder_klein] missing required keys: "
+            f"Error: [mirror_images] missing required keys: "
             f"{', '.join(missing)}"
         )
 
@@ -269,7 +269,7 @@ def load_config(config_path: str) -> Tuple[Path, Path, List[str], int]:
                 includes.append(value)
     if not includes:
         raise SystemExit(
-            "Error: [bilder_klein] needs at least one include "
+            "Error: [mirror_images] needs at least one include "
             "(e.g. include1 = samuel)."
         )
 
@@ -328,7 +328,7 @@ def main() -> None:
         )
 
     try:
-        BilderKlein(
+        MirrorImages(
             source=source,
             target=target,
             includes=includes,

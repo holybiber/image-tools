@@ -28,9 +28,31 @@ folder2 = /home/user/Backup/WhatsApp/Images
 folder3 = /home/user/WhatsApp/Media/WhatsApp Video
 folder4 = /home/user/Pictures/Import
 
-[bilder_klein]
+[mirror_images]
 source = ~/bilder
 target = ~/daten/bilder_klein
 include1 = samuel
 include2 = wir
 wir_year_from = 2020
+
+[shrink_videos]
+# Folders to scan recursively. source, or source1/source2/...
+source1 = ~/videos
+# Re-encode when file size ÷ duration is above this at 1920x1080.
+# Other resolutions are scaled by pixel count (4K is 4×, 720p is ~0.44×).
+max_mbps = 6
+# Higher CRF is smaller. 23 ≈ the bare `ffmpeg -i in -c:a copy out`.
+# 28 is about half of that again. 30–32 if that is still too big.
+crf = 28
+preset = medium
+codec = libx264
+# 1080 scales videos down whose shorter side has more pixels (4K to 1080p).
+# 0 keeps the original resolution.
+max_height = 0
+# Skip videos whose shorter side has fewer pixels: little to gain, and old or
+# WhatsApp videos have no quality to spare. 0 includes all resolutions.
+min_height = 1080
+min_mbytes = 8
+# Keep replaced originals here (optional). Not inside a source or synced folder.
+# Delete them yourself after checking the results, only then space is freed.
+#backup = ~/videos_originale

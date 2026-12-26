@@ -17,6 +17,7 @@ import sys
 import argparse
 import configparser
 import hashlib
+import shlex
 import shutil
 from datetime import datetime, timedelta
 from typing import List, Dict, Optional, Set, Tuple
@@ -32,6 +33,7 @@ class GatherImages:
 
     def __init__(self, config_path: str, dry_run: bool = False, verbose: bool = False):
         """Initialize the organizer with configuration."""
+        self.config_path = config_path
         self.config = configparser.ConfigParser()
         self.config.read(config_path)
         self.dry_run = dry_run
@@ -319,6 +321,17 @@ class GatherImages:
         # Print these last so they can't be overlooked
         self.print_undated_files()
         self.print_source_folders(to_date)
+        self.print_shrink_hint(output_path)
+
+    def print_shrink_hint(self, output_path: str):
+        """Show how to re-encode the copied videos (originals in the source folders stay as they are)."""
+        if self.dry_run or not self.stats['whatsapp_videos'] + self.stats['regular_videos']:
+            return
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'shrink_videos.py')
+        command = ['python3', script, '--config', os.path.abspath(self.config_path),
+                   '--source', os.path.abspath(os.path.join(output_path, 'Videos')), '--encode']
+        print("\nNext step: re-encode the copied videos to save space (originals in the source folders are not changed):")
+        print(f"  {shlex.join(command)}")
 
     def print_source_folders(self, to_date: datetime):
         """
