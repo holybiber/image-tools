@@ -56,5 +56,7 @@ python3 gather_images.py --from-date 2025-05-01 --dry-run
 python3 gather_images.py --from-date 2025-05-01
 ```
 
-- `--dry-run` only shows what would be copied, including warnings and statistics.
+- `--dry-run` only shows the final report (warnings, statistics, source folders) without copying anything.
+- `--verbose` additionally lists every copied file and every duplicate, also with `--dry-run`.
+- The report ends with the number of copied files and the newest file per source folder. `CHECK` means the folder has no file newer than the date range, so the phone may not have finished syncing. Files arriving later would be missed by the next run. Setting `--to-date` about a week back makes this check more meaningful. `ok` is no proof that every single file has arrived.
 - The date is taken from the filename only (`20250501_...`, also with `IMG_`, `IMG-`, `VID_`, `VID-` or `null-` in front). Files without one are never copied and are listed at the end of every run.

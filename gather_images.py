@@ -9,7 +9,7 @@ Usage:
 
 cp config.ini.example config.ini
 vim config.ini  # Edit paths as needed
-python gather_images.py --from-date YYYY-MM-DD [--to-date YYYY-MM-DD] [--dry-run]
+python gather_images.py --from-date YYYY-MM-DD [--to-date YYYY-MM-DD] [--dry-run] [--verbose]
 """
 
 import os
@@ -19,7 +19,7 @@ import configparser
 import hashlib
 import shutil
 from datetime import datetime, timedelta
-from typing import List, Dict, Optional, Set
+from typing import List, Dict, Optional, Set, Tuple
 import re
 
 
@@ -30,11 +30,12 @@ FILENAME_PREFIX = r'^(?:IMG[-_]|VID[-_]|null-)'
 class GatherImages:
     """Main class for organizing media files."""
 
-    def __init__(self, config_path: str, dry_run: bool = False):
+    def __init__(self, config_path: str, dry_run: bool = False, verbose: bool = False):
         """Initialize the organizer with configuration."""
         self.config = configparser.ConfigParser()
         self.config.read(config_path)
         self.dry_run = dry_run
+        self.verbose = verbose
 
         # Dry run only: target paths that would be used, to detect name conflicts
         self.planned_paths: Set[str] = set()
@@ -63,10 +64,18 @@ class GatherImages:
         # Files without a date in the filename: never copied, reported at the end
         self.undated_files: List[str] = []
 
+        # Per source folder: name, number of copied files, date of the newest file (None: no dated files)
+        self.source_folders: List[Tuple[str, int, Optional[datetime]]] = []
+
     def warn(self, message: str):
         """Log a warning message."""
         self.stats['warnings'] += 1
         self.warnings.append(message)
+
+    def detail(self, message: str):
+        """Print a message about a single file (only with --verbose)."""
+        if self.verbose:
+            print(message)
 
     def get_file_hash(self, file_path: str) -> str:
         """Calculate SHA-256 hash of a file."""
@@ -87,7 +96,7 @@ class GatherImages:
             return False
 
         if file_hash in self.file_hashes:
-            print(f"Duplicate found: {file_path} (original: {self.file_hashes[file_hash]})")
+            self.detail(f"Ignoring duplicate: {file_path} (original: {self.file_hashes[file_hash]})")
             self.stats['duplicates'] += 1
             return True
 
@@ -172,7 +181,7 @@ class GatherImages:
 
         if self.dry_run:
             self.planned_paths.add(dest_path)
-            print(f"Would copy: {src_path} -> {dest_path}")
+            self.detail(f"Would copy: {src_path} -> {dest_path}")
             self.stats['processed'] += 1
             return
 
@@ -180,7 +189,7 @@ class GatherImages:
         try:
             shutil.copy2(src_path, dest_path)
             os.chmod(dest_path, 0o644)
-            print(f"Copied: {src_path} -> {dest_path}")
+            self.detail(f"Copied: {src_path} -> {dest_path}")
             self.stats['processed'] += 1
         except Exception as e:
             self.warn(f"Error copying {src_path} to {dest_path}: {e}")
@@ -190,11 +199,15 @@ class GatherImages:
         """Process files from input folders."""
 
         for folder_path in input_folders:
+            folder_name = os.path.basename(os.path.normpath(folder_path))
             if not os.path.exists(folder_path):
                 self.warn(f"Warning: Input folder does not exist: {folder_path}")
+                self.source_folders.append((folder_name, 0, None))
                 continue
 
             print(f"Processing {folder_type} folder: {folder_path}")
+            processed_before = self.stats['processed']
+            newest: Optional[datetime] = None
 
             for root, dirs, files in os.walk(folder_path):
                 for filename in files:
@@ -211,13 +224,16 @@ class GatherImages:
                         self.undated_files.append(file_path)
                         continue
 
+                    # Newest file of the folder, whatever the date range (ignore wrong dates in the future)
+                    if file_date <= datetime.now() and (newest is None or file_date > newest):
+                        newest = file_date
+
                     # Check date range (first and last day fully included)
                     if not from_date.date() <= file_date.date() <= to_date.date():
                         continue
 
                     # Check for duplicates
                     if self.is_duplicate(file_path):
-                        print(f"Ignoring duplicate: {file_path}")
                         continue
 
                     # Clean filename
@@ -243,6 +259,8 @@ class GatherImages:
 
                     # Copy file
                     self.copy_file(file_path, dest_dir, clean_name)
+
+            self.source_folders.append((folder_name, self.stats['processed'] - processed_before, newest))
 
     def run(self, from_date: datetime, to_date: datetime):
         """Main execution method."""
@@ -298,8 +316,30 @@ class GatherImages:
         # Print statistics
         self.print_statistics()
 
-        # Print this last so it can't be overlooked
+        # Print these last so they can't be overlooked
         self.print_undated_files()
+        self.print_source_folders(to_date)
+
+    def print_source_folders(self, to_date: datetime):
+        """
+        Show per source folder how many files were copied and how recent it is.
+
+        A file newer than the date range means the phone has synced since then.
+        Otherwise files may still be missing, and the next run would not pick
+        them up: mark the folder with CHECK.
+        """
+        width = max([len(name) for name, _, _ in self.source_folders] + [len("Source folder")])
+        copied_label = "Would copy" if self.dry_run else "Copied"
+        print(f"\n{'Source folder':<{width}}  {copied_label:>10}  Newest file")
+        print("-" * (width + 32))
+        check = False
+        for name, copied, newest in self.source_folders:
+            ok = newest is not None and newest.date() > to_date.date()
+            check = check or not ok
+            newest_text = newest.strftime('%Y-%m-%d') if newest else "none"
+            print(f"{name:<{width}}  {copied:>10}  {newest_text:<10}  {'ok' if ok else 'CHECK'}")
+        if check:
+            print(f"\nCHECK: no file newer than {to_date.date()}. Has the phone finished syncing?")
 
     def print_undated_files(self):
         """List files that were not copied because their filename has no date."""
@@ -360,7 +400,12 @@ def main():
     parser.add_argument(
         '--dry-run',
         action='store_true',
-        help='Only show what would be copied, without creating or copying anything'
+        help='Only show the final report, without creating or copying anything (add --verbose to list the files)'
+    )
+    parser.add_argument(
+        '--verbose', '-v',
+        action='store_true',
+        help='Print every copied file and every duplicate'
     )
 
     args = parser.parse_args()
@@ -396,7 +441,7 @@ base_folder = /path/to/output/directory
         sys.exit(1)
 
     try:
-        organizer = GatherImages(args.config, dry_run=args.dry_run)
+        organizer = GatherImages(args.config, dry_run=args.dry_run, verbose=args.verbose)
         organizer.run(args.from_date, args.to_date)
 
     except Exception as e:
