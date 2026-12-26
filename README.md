@@ -52,5 +52,9 @@ See config.ini for the configuration.
 Usage:
 
 ```
+python3 gather_images.py --from-date 2025-05-01 --dry-run
 python3 gather_images.py --from-date 2025-05-01
 ```
+
+- `--dry-run` only shows what would be copied, including warnings and statistics.
+- The date is taken from the filename only (`20250501_...`, also with `IMG_`, `IMG-`, `VID_`, `VID-` or `null-` in front). Files without one are never copied and are listed at the end of every run.

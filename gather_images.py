@@ -9,7 +9,7 @@ Usage:
 
 cp config.ini.example config.ini
 vim config.ini  # Edit paths as needed
-python gather_images.py --from-date YYYY-MM-DD [--to-date YYYY-MM-DD]
+python gather_images.py --from-date YYYY-MM-DD [--to-date YYYY-MM-DD] [--dry-run]
 """
 
 import os
@@ -19,17 +19,25 @@ import configparser
 import hashlib
 import shutil
 from datetime import datetime, timedelta
-from typing import List, Dict
+from typing import List, Dict, Optional, Set
 import re
+
+
+# Prefixes in front of the date in filenames (null- is used by WhatsApp for some videos)
+FILENAME_PREFIX = r'^(?:IMG[-_]|VID[-_]|null-)'
 
 
 class GatherImages:
     """Main class for organizing media files."""
 
-    def __init__(self, config_path: str):
+    def __init__(self, config_path: str, dry_run: bool = False):
         """Initialize the organizer with configuration."""
         self.config = configparser.ConfigParser()
         self.config.read(config_path)
+        self.dry_run = dry_run
+
+        # Dry run only: target paths that would be used, to detect name conflicts
+        self.planned_paths: Set[str] = set()
 
         # File extensions for different media types (however we warn for anything else than jpg and mp4)
         self.image_extensions = {'.jpg', '.jpeg', '.png', '.gif', '.bmp', '.tiff', '.webp'}
@@ -51,6 +59,9 @@ class GatherImages:
 
         # Warnings
         self.warnings: List[str] = []
+
+        # Files without a date in the filename: never copied, reported at the end
+        self.undated_files: List[str] = []
 
     def warn(self, message: str):
         """Log a warning message."""
@@ -88,8 +99,7 @@ class GatherImages:
         name, ext = os.path.splitext(filename)
 
         # Remove prefixes from filenames
-        if name.startswith(('IMG-', 'IMG_', 'VID_', 'VID-')):
-            name = name[4:]
+        name = re.sub(FILENAME_PREFIX, '', name)
         ext = ext.lower()
         if (ext == '.jpeg'):
             ext = '.jpg'
@@ -103,13 +113,10 @@ class GatherImages:
             return False
         return bool(re.match(pattern, filename))
 
-    def get_file_date(self, file_path: str) -> datetime:
-        """Extract date from filename or use file modification time."""
-        filename = os.path.basename(file_path)
-
-        # Try to extract date from filename (YYYYMMDD format)
-        date_pattern = r'^(\d{4})(\d{2})(\d{2})'
-        match = re.search(date_pattern, filename)
+    def get_date_from_filename(self, filename: str) -> Optional[datetime]:
+        """Extract date from filename, None if it doesn't start with a valid date."""
+        # YYYYMMDD format, optionally with a known prefix
+        match = re.match(r'(\d{4})(\d{2})(\d{2})', re.sub(FILENAME_PREFIX, '', filename))
 
         if match:
             try:
@@ -120,20 +127,20 @@ class GatherImages:
             except ValueError:
                 pass
 
-        # Fall back to file modification time
-        return datetime.fromtimestamp(os.path.getmtime(file_path))
+        return None
 
-    def is_in_date_range(self, file_path: str, from_date: datetime, to_date: datetime) -> bool:
-        """Check if file is within the specified date range."""
-        file_date = self.get_file_date(file_path)
-        return from_date <= file_date <= to_date
+    def is_path_taken(self, path: str) -> bool:
+        """Check if a target path is already in use (or would be, in a dry run)."""
+        if self.dry_run:
+            return path in self.planned_paths
+        return os.path.exists(path)
 
     def get_unique_filename(self, target_dir: str, filename: str) -> str:
         """Get a unique filename if there are conflicts."""
         name, ext = os.path.splitext(filename)
         target_path = os.path.join(target_dir, filename)
 
-        if not os.path.exists(target_path):
+        if not self.is_path_taken(target_path):
             return filename
 
         # For WhatsApp files, increment the WA number
@@ -148,30 +155,35 @@ class GatherImages:
                 # Find next available number
                 for num in range(current_num + 1, current_num + 1000):
                     new_name = f"{prefix}{num:04d}{ext}"
-                    if not os.path.exists(os.path.join(target_dir, new_name)):
+                    if not self.is_path_taken(os.path.join(target_dir, new_name)):
                         return new_name
 
         # Generic approach: add number suffix
         counter = 1
-        while os.path.exists(os.path.join(target_dir, f"{name}_{counter}{ext}")):
+        while self.is_path_taken(os.path.join(target_dir, f"{name}_{counter}{ext}")):
             counter += 1
 
         return f"{name}_{counter}{ext}"
 
     def copy_file(self, src_path: str, dest_dir: str, new_filename: str):
-        """Copy file to destination with new filename."""
-        os.makedirs(dest_dir, exist_ok=True)
-
+        """Copy file to destination with new filename (dry run: only print it)."""
         unique_filename = self.get_unique_filename(dest_dir, new_filename)
         dest_path = os.path.join(dest_dir, unique_filename)
 
+        if self.dry_run:
+            self.planned_paths.add(dest_path)
+            print(f"Would copy: {src_path} -> {dest_path}")
+            self.stats['processed'] += 1
+            return
+
+        os.makedirs(dest_dir, exist_ok=True)
         try:
             shutil.copy2(src_path, dest_path)
             os.chmod(dest_path, 0o644)
             print(f"Copied: {src_path} -> {dest_path}")
             self.stats['processed'] += 1
         except Exception as e:
-            print(f"Error copying {src_path} to {dest_path}: {e}")
+            self.warn(f"Error copying {src_path} to {dest_path}: {e}")
 
     def process_files(self, input_folders: List[str], folder_type: str,
                      output_base: str, from_date: datetime, to_date: datetime):
@@ -193,8 +205,14 @@ class GatherImages:
                     if file_ext not in self.image_extensions and file_ext not in self.video_extensions:
                         continue
 
-                    # Check date range
-                    if not self.is_in_date_range(file_path, from_date, to_date):
+                    # Without a date in the filename we can't assign the file: report it, whatever the date range
+                    file_date = self.get_date_from_filename(filename)
+                    if file_date is None:
+                        self.undated_files.append(file_path)
+                        continue
+
+                    # Check date range (first and last day fully included)
+                    if not from_date.date() <= file_date.date() <= to_date.date():
                         continue
 
                     # Check for duplicates
@@ -235,16 +253,23 @@ class GatherImages:
         output_folder_name = f"allebilder-bis-{to_date.strftime('%Y-%m-%d')}"
         output_path = os.path.join(output_base_dir, output_folder_name)
 
+        if self.dry_run:
+            print("Dry run: no folders are created, no files are copied.")
+
         # Exit if output path already exists
         if os.path.exists(output_path):
-            print(f"Error: Output directory '{output_path}' already exists. Exiting to avoid overwriting.")
-            sys.exit(1)
+            if self.dry_run:
+                self.warn(f"Warning: Output directory already exists, a real run would stop here: {output_path}")
+            else:
+                print(f"Error: Output directory '{output_path}' already exists. Exiting to avoid overwriting.")
+                sys.exit(1)
 
         print(f"Output directory: {output_path}")
         # Create output directory structure
-        os.makedirs(os.path.join(output_path, "Videos"), exist_ok=True)
-        os.makedirs(os.path.join(output_path, "Whatsapp-Bilder"), exist_ok=True)
-        os.makedirs(os.path.join(output_path, "Bilder"), exist_ok=True)
+        if not self.dry_run:
+            os.makedirs(os.path.join(output_path, "Videos"), exist_ok=True)
+            os.makedirs(os.path.join(output_path, "Whatsapp-Bilder"), exist_ok=True)
+            os.makedirs(os.path.join(output_path, "Bilder"), exist_ok=True)
 
         # Process different folder types
         folder_types = [
@@ -273,10 +298,24 @@ class GatherImages:
         # Print statistics
         self.print_statistics()
 
+        # Print this last so it can't be overlooked
+        self.print_undated_files()
+
+    def print_undated_files(self):
+        """List files that were not copied because their filename has no date."""
+        if not self.undated_files:
+            return
+        print("\n" + "!"*50)
+        print(f"NOT COPIED: {len(self.undated_files)} file(s) without a date in the filename")
+        print("Rename them to YYYYMMDD_HHMMSS... or delete them in the source folder:")
+        for file_path in sorted(self.undated_files):
+            print(f"  {file_path}")
+        print("!"*50)
+
     def print_statistics(self):
         """Print processing statistics."""
         print("\n" + "="*50)
-        print("PROCESSING STATISTICS")
+        print("PROCESSING STATISTICS" + (" (DRY RUN, nothing copied)" if self.dry_run else ""))
         print("="*50)
         print(f"Total files processed: {self.stats['processed']}")
         print(f"Duplicates skipped: {self.stats['duplicates']}")
@@ -284,6 +323,7 @@ class GatherImages:
         print(f"WhatsApp videos: {self.stats['whatsapp_videos']}")
         print(f"Regular images: {self.stats['regular_images']}")
         print(f"Regular videos: {self.stats['regular_videos']}")
+        print(f"Not copied (no date in filename): {len(self.undated_files)}")
         print(f"Warnings: {self.stats['warnings']}")
         print("="*50)
 
@@ -316,6 +356,11 @@ def main():
         '--config',
         default='config.ini',
         help='Path to configuration file (default: config.ini)'
+    )
+    parser.add_argument(
+        '--dry-run',
+        action='store_true',
+        help='Only show what would be copied, without creating or copying anything'
     )
 
     args = parser.parse_args()
@@ -351,7 +396,7 @@ base_folder = /path/to/output/directory
         sys.exit(1)
 
     try:
-        organizer = GatherImages(args.config)
+        organizer = GatherImages(args.config, dry_run=args.dry_run)
         organizer.run(args.from_date, args.to_date)
 
     except Exception as e:
