@@ -40,6 +40,12 @@ def is_year_folder(name: str, year_from: int) -> bool:
 class MirrorImages:
     """Sync reduced-resolution images into a smartphone-friendly mirror."""
 
+    kind = 'images'
+
+    def is_media(self, path: Path) -> bool:
+        """True for files this script mirrors, and deletes in the target."""
+        return is_image(path)
+
     def __init__(
         self,
         source: Path,
@@ -95,10 +101,10 @@ class MirrorImages:
                 roots.append((include_src, Path(include)))
         return roots
 
-    def iter_source_images(
+    def iter_source_files(
         self, roots: Iterable[Tuple[Path, Path]]
     ) -> Dict[Path, Path]:
-        """Map relative path -> absolute source path for images."""
+        """Map relative target path -> absolute source path."""
         mapping: Dict[Path, Path] = {}
         for src_root, rel_prefix in roots:
             for dirpath, dirnames, filenames in os.walk(src_root):
@@ -108,7 +114,7 @@ class MirrorImages:
                     if name.startswith('.'):
                         continue
                     src_file = Path(dirpath) / name
-                    if not src_file.is_file() or not is_image(src_file):
+                    if not src_file.is_file() or not self.is_media(src_file):
                         continue
                     rel = rel_prefix / src_file.relative_to(src_root)
                     mapping[rel] = src_file
@@ -184,7 +190,10 @@ class MirrorImages:
                     if name.startswith('.'):
                         continue
                     dest_file = Path(dirpath) / name
-                    if not dest_file.is_file() or not is_image(dest_file):
+                    if (
+                        not dest_file.is_file()
+                        or not self.is_media(dest_file)
+                    ):
                         continue
                     rel = dest_file.relative_to(self.target)
                     if rel in source_rels:
@@ -216,12 +225,12 @@ class MirrorImages:
         if not self.dry_run:
             self.target.mkdir(parents=True, exist_ok=True)
 
-        source_images = self.iter_source_images(roots)
-        print(f"Source images: {len(source_images)}")
+        source_files = self.iter_source_files(roots)
+        print(f"Source {self.kind}: {len(source_files)}")
 
-        self.sync_create(source_images)
+        self.sync_create(source_files)
         if self.delete_orphans:
-            self.sync_delete(source_images, roots)
+            self.sync_delete(source_files, roots)
 
         print(
             f"Done. created={self.stats['created']} "
@@ -232,32 +241,45 @@ class MirrorImages:
         )
 
 
-def load_config(config_path: str) -> Tuple[Path, Path, List[str], int]:
-    """Load required [mirror_images] settings from config file."""
+def check_overlap(source: Path, target: Path) -> None:
+    if (
+        target == source
+        or source in target.parents
+        or target in source.parents
+    ):
+        raise SystemExit(
+            f"Error: source and target must not overlap: {source}, {target}"
+        )
+
+
+def load_config(
+    config_path: str, name: str = 'mirror_images'
+) -> Tuple[Path, Path, List[str], int]:
+    """Load required settings from section [name] of the config file."""
     if not os.path.exists(config_path):
         raise SystemExit(
             f"Error: Configuration file '{config_path}' not found!\n"
             "Copy config.ini.example to config.ini and fill in "
-            "the [mirror_images] section."
+            f"the [{name}] section."
         )
 
     config = configparser.ConfigParser()
     config.read(config_path)
-    if not config.has_section('mirror_images'):
+    if not config.has_section(name):
         raise SystemExit(
-            f"Error: Missing [mirror_images] section in '{config_path}'.\n"
+            f"Error: Missing [{name}] section in '{config_path}'.\n"
             "Add source, target, include1/include2, and wir_year_from.\n"
             "See config.ini.example."
         )
 
-    section = config['mirror_images']
+    section = config[name]
     missing = [
         key for key in ('source', 'target', 'wir_year_from')
         if key not in section or not section[key].strip()
     ]
     if missing:
         raise SystemExit(
-            f"Error: [mirror_images] missing required keys: "
+            f"Error: [{name}] missing required keys: "
             f"{', '.join(missing)}"
         )
 
@@ -269,7 +291,7 @@ def load_config(config_path: str) -> Tuple[Path, Path, List[str], int]:
                 includes.append(value)
     if not includes:
         raise SystemExit(
-            "Error: [mirror_images] needs at least one include "
+            f"Error: [{name}] needs at least one include "
             "(e.g. include1 = samuel)."
         )
 
@@ -318,14 +340,7 @@ def main() -> None:
     source, target, includes, wir_year_from = load_config(args.config)
     if args.target:
         target = expand_path(args.target)
-    if (
-        target == source
-        or source in target.parents
-        or target in source.parents
-    ):
-        raise SystemExit(
-            f"Error: source and target must not overlap: {source}, {target}"
-        )
+    check_overlap(source, target)
 
     try:
         MirrorImages(

@@ -30,9 +30,16 @@ folder4 = /home/user/Pictures/Import
 
 [mirror_images]
 source = ~/bilder
-target = ~/daten/bilder_klein
+target = ~/daten/media_klein
 include1 = samuel
 include2 = wir
+wir_year_from = 2020
+
+[mirror_videos]
+source = ~/videos
+# Can be the same as in [mirror_images]
+target = ~/daten/media_klein
+include1 = wir
 wir_year_from = 2020
 
 [shrink_videos]
@@ -45,7 +52,7 @@ max_mbps = 6
 # 28 is about half of that again. 30–32 if that is still too big.
 crf = 28
 preset = medium
-codec = libx264
+codec = libx265
 # 1080 scales videos down whose shorter side has more pixels (4K to 1080p).
 # 0 keeps the original resolution.
 max_height = 0

@@ -16,7 +16,23 @@ Usage:
 cp config.ini.example config.ini   # if needed; then edit [mirror_images]
 python3 mirror_images.py
 python3 mirror_images.py --dry-run
-python3 mirror_images.py --target ~/daten/bilder_klein --no-delete
+python3 mirror_images.py --target ~/daten/media_klein --no-delete
+```
+
+## mirror_videos.py
+
+Counterpart of mirror_images.py for videos: converts them with ffmpeg to 720p (shorter side, smaller videos are not enlarged), x265 CRF 32 with AAC audio, always as `.mp4`. If the result is not smaller than an original `.mp4` in H.264 or H.265, the original is copied instead.
+
+Both scripts can use the same target, so that images and videos of a year are next to each other. Each only overwrites and deletes its own file types there. As with images, never use a folder with originals as the target.
+
+Recording date, location and file time are kept. The newest folders are converted first. The first run takes many hours: stop it with Ctrl+C at any time, the next run continues. Changing the quality settings in the script does not affect videos that are already converted; delete them in the target to convert them again.
+
+Requires ffmpeg and ffprobe, and a `[mirror_videos]` section in `config.ini` (see `config.ini.example`).
+
+```
+python3 mirror_videos.py --dry-run
+python3 mirror_videos.py --limit 20
+python3 mirror_videos.py
 ```
 
 ## shrink_videos.py
